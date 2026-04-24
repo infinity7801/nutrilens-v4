@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>NutriLens — AI Visual Diet Assistant</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/@tensorflow/tfjs@2.8.6/dist/tf.min.js"></script>
+<script src="https://unpkg.com/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<style>
+/* ── RESET & TOKENS ─────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:      #070c06;
+  --surface: #0d1309;
+  --card:    #131a10;
+  --card2:   #192116;
+  --border:  #1f2d1b;
+  --border2: #2a3d25;
+  --accent:  #68d95a;
+  --accent2: #b2f053;
+  --glow:    #68d95a2e;
+  --glow2:   #68d95a55;
+  --text:    #e2ece0;
+  --text2:   #afc2aa;
+  --muted:   #627a5e;
+  --danger:  #ec5555;
+  --warn:    #e8b84b;
+  --r:       14px;
+  --r-lg:    22px;
+  --r-xl:    30px;
+  --ff-d:    'Syne', sans-serif;
+  --ff-b:    'DM Sans', sans-serif;
+  --shadow:  0 12px 48px rgba(0,0,0,.6);
+}
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--ff-b); font-size: 15px;
+  line-height: 1.65; min-height: 100vh; overflow-x: hidden;
+}
+
+/* ── ATMOSPHERE ─────────────────────────────────────── */
+.bg-blobs {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+}
+.bg-blobs::before {
+  content: '';
+  position: absolute;
+  width: 800px; height: 700px;
+  background: radial-gradient(ellipse, #1e5a1220 0%, transparent 65%);
+  top: -200px; right: -200px;
+  animation: driftA 18s ease-in-out infinite alternate;
+}
+.bg-blobs::after {
+  content: '';
+  position: absolute;
+  width: 600px; height: 500px;
+  background: radial-gradient(ellipse, #3a7a1518 0%, transparent 65%);
+  bottom: -100px; left: -150px;
+  animation: driftB 22s ease-in-out infinite alternate;
+}
+@keyframes driftA { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(-60px,40px) scale(1.1)} }
+@keyframes driftB { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(50px,-40px) scale(1.15)} }
+
+.bg-blob-extra {
+  position: fixed; pointer-events: none; z-index: 0; border-radius: 50%;
+  filter: blur(80px);
+}
+.bbe1 {
+  width: 400px; height: 300px;
+  background: radial-gradient(ellipse, #68d95a0a 0%, transparent 70%);
+  top: 40%; left: 20%;
+  animation: driftC 26s ease-in-out infinite alternate;
+}
+.bbe2 {
+  width: 300px; height: 250px;
+  background: radial-gradient(ellipse, #b2f05308 0%, transparent 70%);
+  top: 10%; left: 60%;
+  animation: driftD 20s ease-in-out infinite alternate;
+}
+@keyframes driftC { 0%{transform:translate(0,0) scale(1)} 100%{transform:translate(80px,-50px) scale(1.2)} }
+@keyframes driftD { 0%{transform:translate(0,0)} 100%{transform:translate(-60px,70px) scale(1.1)} }
+
+.grain {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.032'/%3E%3C/svg%3E");
+  opacity: 1;
+}
+
+.particle-field {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+}
+.fp {
+  position: absolute;
+  font-size: 18px;
+  opacity: 0;
+  animation: floatParticle linear infinite;
+  filter: blur(0.5px);
+  user-select: none;
+}
+@keyframes floatParticle {
+  0%   { opacity: 0; transform: translateY(0) rotate(0deg) scale(0.6); }
+  10%  { opacity: 0.06; }
+  90%  { opacity: 0.06; }
+  100% { opacity: 0; transform: translateY(-120vh) rotate(360deg) scale(1.1); }
+}
+
+/* ── LAYOUT ─────────────────────────────────────────── */
+.page { position: relative; z-index: 1; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+/* ── HEADER ─────────────────────────────────────────── */
+.header {
+  padding: 22px 0 18px;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+.logo {
+  display: flex; align-items: center; gap: 11px;
+  font-family: var(--ff-d); font-size: 21px; font-weight: 800;
+  letter-spacing: -.5px; color: var(--text); text-decoration: none;
+}
+.logo-mark {
+  width: 38px; height: 38px; border-radius: 11px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  display: grid; place-items: center; font-size: 19px;
+  box-shadow: 0 0 24px var(--glow2), 0 0 60px var(--glow);
+  animation: logoPulse 3s ease-in-out infinite;
+}
+@keyframes logoPulse {
+  0%,100% { box-shadow: 0 0 24px var(--glow2), 0 0 60px var(--glow); }
+  50%     { box-shadow: 0 0 36px var(--glow2), 0 0 90px var(--glow), 0 0 120px var(--glow); }
+}
+.logo em { font-style: normal; color: var(--accent); }
+
+.header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.hpill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 20px;
+  background: var(--card2); border: 1px solid var(--border2);
+  font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--accent); white-space: nowrap;
+}
+.hpill-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); flex-shrink: 0;
+  animation: blink 2s ease-in-out infinite;
+}
+.hpill-classes { color: var(--text2); font-size: 11px; font-weight: 600; letter-spacing: .03em; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.15} }
+
+/* ── HERO ────────────────────────────────────────────── */
+.hero { padding: 52px 0 40px; text-align: center; }
+.hero-eyebrow {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-size: 11px; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 16px;
+  animation: fadeSlideDown .7s ease both;
+}
+.hero-eyebrow span { width: 22px; height: 1px; background: var(--accent); display: block; }
+.hero h1 {
+  font-family: var(--ff-d);
+  font-size: clamp(32px, 5.5vw, 66px);
+  font-weight: 800; line-height: 1.05; letter-spacing: -.035em; margin-bottom: 16px;
+  animation: fadeSlideDown .8s .1s ease both;
+}
+.grad {
+  background: linear-gradient(95deg, var(--accent) 15%, var(--accent2) 85%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.hero-sub {
+  max-width: 520px; margin: 0 auto 28px;
+  color: var(--muted); font-size: 16px; line-height: 1.7;
+  animation: fadeSlideDown .8s .2s ease both;
+}
+.hero-sub strong { color: var(--text2); font-weight: 500; }
+@keyframes fadeSlideDown { from{opacity:0;transform:translateY(-18px)} to{opacity:1;transform:none} }
+
+.hero-chips {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  max-width: 520px; margin: 0 auto;
+  animation: fadeSlideDown .8s .3s ease both;
+}
+.hero-chip {
+  padding: 5px 12px; border-radius: 20px;
+  background: var(--card2); border: 1px solid var(--border2);
+  font-size: 12px; color: var(--text2); font-weight: 500;
+  transition: border-color .2s, color .2s, transform .2s, box-shadow .2s;
+  cursor: default;
+}
+.hero-chip:hover {
+  border-color: var(--accent); color: var(--accent);
+  transform: translateY(-3px) scale(1.06);
+  box-shadow: 0 6px 20px var(--glow);
+}
+
+/* ── MAIN GRID ───────────────────────────────────────── */
+.grid {
+  display: grid; grid-template-columns: 1fr 390px;
+  gap: 20px; padding-bottom: 80px;
+}
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+/* ── CARD ────────────────────────────────────────────── */
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--r-xl); padding: 22px;
+  box-shadow: 0 4px 24px rgba(0,0,0,.35);
+  transition: border-color .3s;
+}
+.card:hover { border-color: var(--border2); }
+.card + .card { margin-top: 16px; }
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+}
+.card-title {
+  display: flex; align-items: center; gap: 7px;
+  font-family: var(--ff-d); font-size: 11px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+}
+.card-title .dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent); flex-shrink: 0;
+}
+
+/* ── CAMERA ──────────────────────────────────────────── */
+.cam-outer {
+  position: relative;
+  width: 100%; aspect-ratio: 1;
+  max-width: 460px; margin: 0 auto;
+}
+.cam-wrap {
+  width: 100%; height: 100%;
+  border-radius: var(--r-lg); overflow: hidden;
+  background: var(--surface); border: 1.5px solid var(--border2);
+  position: relative; transition: border-color .4s, box-shadow .4s;
+}
+
+/* live state */
+.cam-wrap.live { animation: pulse-ring 3s ease-out infinite; border-color: var(--accent); }
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 var(--glow2); }
+  70%  { box-shadow: 0 0 0 12px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* frozen state */
+.cam-wrap.frozen {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--glow2), 0 0 60px var(--glow) !important;
+  animation: none !important;
+}
+
+#webcam-container { position: absolute; inset: 0; width: 100%; height: 100%; }
+#webcam-container canvas,
+#webcam-container video,
+#webcam-container img {
+  width: 100% !important; height: 100% !important; object-fit: cover; display: block;
+}
+
+/* Placeholder */
+.cam-ph {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 14px; text-align: center; padding: 28px;
+  color: var(--muted);
+}
+.cam-ph .ph-ring {
+  width: 80px; height: 80px; border-radius: 50%;
+  border: 2px dashed var(--border2);
+  display: grid; place-items: center; font-size: 34px;
+  animation: spin-slow 12s linear infinite;
+}
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+.cam-ph p { font-size: 13px; max-width: 180px; line-height: 1.55; }
+
+/* Corner brackets */
+.cam-corner {
+  position: absolute; width: 20px; height: 20px;
+  border-color: var(--accent); border-style: solid;
+  opacity: 0; transition: opacity .5s, border-color .3s;
+  z-index: 2;
+}
+.cam-wrap.live .cam-corner,
+.cam-wrap.frozen .cam-corner { opacity: 1; }
+.cc-tl { top:8px;  left:8px;  border-width:2px 0 0 2px; }
+.cc-tr { top:8px;  right:8px; border-width:2px 2px 0 0; }
+.cc-bl { bottom:8px; left:8px;  border-width:0 0 2px 2px; }
+.cc-br { bottom:8px; right:8px; border-width:0 2px 2px 0; }
+
+/* Scanline — only when live NOT frozen */
+.scanline {
+  position: absolute; left:0; right:0; height:1.5px;
+  background: linear-gradient(90deg,transparent,var(--accent),transparent);
+  box-shadow: 0 0 10px var(--accent); opacity:0; pointer-events:none; z-index:2;
+  animation: scan 3s ease-in-out infinite;
+}
+.cam-wrap.live .scanline { opacity: 1; }
+.cam-wrap.frozen .scanline { display: none !important; }
+@keyframes scan { 0%{top:4%;opacity:0} 8%{opacity:1} 92%{opacity:1} 100%{top:96%;opacity:0} }
+
+/* Scan grid overlay */
+.scan-grid {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  opacity: 0; transition: opacity .5s;
+  background-image:
+    linear-gradient(rgba(104,217,90,.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(104,217,90,.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+.cam-wrap.live .scan-grid,
+.cam-wrap.frozen .scan-grid { opacity: 1; }
+
+/* Center crosshair */
+.cam-crosshair {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px; height: 48px;
+  z-index: 3; pointer-events: none;
+  opacity: 0; transition: opacity .5s;
+}
+.cam-wrap.live .cam-crosshair { opacity: 0.6; }
+.cam-wrap.frozen .cam-crosshair { opacity: 0.9; }
+.cam-crosshair::before, .cam-crosshair::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+}
+.cam-crosshair::before { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
+.cam-crosshair::after  { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+
+/* Capture flash overlay */
+.capture-flash {
+  position: absolute; inset: 0; background: rgba(104,217,90,.35);
+  opacity: 0; pointer-events: none; z-index: 5; border-radius: var(--r-lg);
+}
+
+/* FREEZE badge */
+.fbadge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: rgba(7,12,6,.88); backdrop-filter: blur(14px);
+  border: 1.5px solid var(--accent); border-radius: 20px;
+  padding: 5px 18px; font-size: 11px; font-weight: 700; color: var(--accent);
+  z-index: 8; opacity: 0; transition: opacity .3s; white-space: nowrap;
+  letter-spacing: .07em; display: flex; align-items: center; gap: 7px;
+}
+.fbadge.on { opacity: 1; }
+.fd-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: blink .75s infinite; }
+
+/* LIVE badge */
+.lbadge {
+  position: absolute; bottom: 12px; right: 12px;
+  background: rgba(7,12,6,.82); backdrop-filter: blur(8px);
+  border: 1px solid var(--accent); border-radius: 20px;
+  padding: 4px 12px; font-size: 10px; font-weight: 700; color: var(--accent);
+  z-index: 8; opacity: 0; transition: opacity .3s;
+  display: flex; align-items: center; gap: 5px;
+  letter-spacing: .05em; text-transform: uppercase;
+}
+.lbadge.on { opacity: 1; }
+.ld-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: blink .9s infinite; }
+
+/* Flip button */
+.cam-flip-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 10;
+  width: 38px; height: 38px; border-radius: 50%;
+  background: rgba(7,12,6,.75); backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  color: var(--text); display: none; align-items: center; justify-content: center;
+  cursor: pointer; transition: all .2s;
+  box-shadow: 0 2px 12px rgba(0,0,0,.5);
+}
+.cam-flip-btn:hover { background: rgba(104,217,90,.2); border-color: var(--accent); color: var(--accent); }
+.cam-flip-btn.visible { display: flex; }
+.cam-flip-btn.spinning svg { animation: flipspin .4s ease; }
+@keyframes flipspin { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+
+/* ── STATUS ──────────────────────────────────────────── */
+.status { display: flex; align-items: center; gap: 9px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.led { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; transition: background .3s; }
+.led.live   { background: var(--accent); animation: blink .9s ease infinite; }
+.led.frozen { background: var(--accent); animation: blink 1.4s ease infinite; }
+.led.error  { background: var(--danger); }
+
+/* ── CAMERA MODE TABS ────────────────────────────────── */
+.cam-tabs { display: flex; gap: 6px; margin-top: 14px; }
+.cam-tab {
+  flex: 1; padding: 8px 10px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--muted); font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all .18s; text-align: center;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+}
+.cam-tab:hover { border-color: var(--border2); color: var(--text2); }
+.cam-tab.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-color: transparent; color: #071005;
+}
+.cam-tab:disabled { opacity: .35; cursor: not-allowed; }
+
+/* ── BUTTONS ─────────────────────────────────────────── */
+.btn-row { display: flex; gap: 10px; margin-top: 14px; justify-content: center; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--ff-b); font-size: 14px; font-weight: 600;
+  padding: 11px 24px; border-radius: 40px; border: none; cursor: pointer;
+  transition: all .18s ease; white-space: nowrap;
+  position: relative; overflow: hidden;
+}
+.btn-go {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #060d04; box-shadow: 0 4px 20px var(--glow);
+}
+.btn-go:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 32px var(--glow2); }
+
+.btn-capture {
+  background: transparent; color: var(--accent);
+  border: 1.5px solid var(--accent);
+}
+.btn-capture::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  opacity: 0; transition: opacity .2s;
+}
+.btn-capture:hover:not(:disabled) {
+  color: #060d04; transform: translateY(-2px);
+  box-shadow: 0 6px 24px var(--glow2);
+}
+.btn-capture:hover:not(:disabled)::before { opacity: 1; }
+.btn-capture span { position: relative; z-index: 1; }
+.btn-capture:not(:disabled) { animation: captureGlow 2.5s ease-in-out infinite; }
+@keyframes captureGlow {
+  0%,100% { box-shadow: 0 0 0 0 var(--glow); }
+  50%     { box-shadow: 0 0 0 6px rgba(104,217,90,.14); }
+}
+.btn-capture.rippling::after {
+  content: '';
+  position: absolute; inset: 0; border-radius: 40px;
+  background: radial-gradient(circle, rgba(104,217,90,.4) 0%, transparent 70%);
+  animation: captureRipple .5s ease-out forwards;
+}
+@keyframes captureRipple {
+  from { transform: scale(0.5); opacity: 1; }
+  to   { transform: scale(2.2); opacity: 0; }
+}
+.btn-stop { background: transparent; color: var(--text); border: 1px solid var(--border2); }
+.btn-stop:hover:not(:disabled) { background: var(--card2); }
+.btn:disabled { opacity: .35; cursor: not-allowed; transform: none !important; }
+.spin {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid #060d04; border-top-color: transparent;
+  animation: rot .5s linear infinite; display: none;
+}
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* ── TIP ─────────────────────────────────────────────── */
+.tip {
+  display: flex; gap: 9px; align-items: flex-start;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); padding: 12px 14px;
+  font-size: 12px; color: var(--muted); line-height: 1.55; margin-top: 14px;
+}
+
+/* ── LOCK BANNER ─────────────────────────────────────── */
+.lbanner {
+  display: none; align-items: center; gap: 8px;
+  background: rgba(104,217,90,.06); border: 1px solid rgba(104,217,90,.35);
+  border-radius: var(--r); padding: 9px 13px;
+  font-size: 12px; color: var(--accent); margin-bottom: 12px;
+}
+.lbanner.on { display: flex; animation: fadeUp .3s ease; }
+@keyframes fadeUp { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:none} }
+.lb-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: blink .75s infinite; flex-shrink: 0; }
+
+/* ── NO FOOD DETECTED BANNER ─────────────────────────── */
+.no-food-banner {
+  display: none; align-items: flex-start; gap: 10px;
+  background: rgba(232,184,75,.06); border: 1px solid rgba(232,184,75,.4);
+  border-radius: var(--r); padding: 14px 16px;
+  font-size: 13px; color: var(--warn); line-height: 1.6; margin-bottom: 12px;
+}
+.no-food-banner.on { display: flex; animation: fadeUp .3s ease; }
+.nfb-icon { font-size: 20px; flex-shrink: 0; margin-top: 1px; }
+.nfb-text strong { display: block; font-size: 14px; font-weight: 700; margin-bottom: 3px; }
+
+/* ── STAT ROW ────────────────────────────────────────── */
+.stat-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-top: 16px; }
+.stat-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); padding: 14px 10px; text-align: center;
+  transition: border-color .2s, transform .2s;
+}
+.stat-box:hover { border-color: var(--border2); transform: translateY(-2px); }
+.stat-val {
+  font-family: var(--ff-d); font-size: 22px; font-weight: 800;
+  background: linear-gradient(95deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: 3px; }
+
+/* ── PREDICTIONS ─────────────────────────────────────── */
+.pred-list { display: flex; flex-direction: column; gap: 11px; min-height: 80px; }
+.pred-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 0; }
+.pred-row { display: flex; align-items: center; gap: 10px; transition: transform .15s; }
+.pred-row:hover { transform: translateX(3px); }
+.pred-emoji { font-size: 15px; flex-shrink: 0; width: 22px; }
+.pred-name  { width: 88px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--text); transition: color .3s; }
+.pred-track { flex: 1; height: 7px; border-radius: 4px; background: var(--surface); overflow: hidden; }
+.pred-fill  { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s ease; width: 0%; }
+.pred-pct   { width: 34px; text-align: right; flex-shrink: 0; font-size: 12px; font-weight: 700; color: var(--accent); }
+.pred-row.top .pred-name { color: var(--accent); }
+.pred-row.top .pred-fill { box-shadow: 0 0 8px var(--glow2); }
+/* frozen style */
+.pred-row.frozen .pred-fill { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.pred-row.frozen.top .pred-name { color: var(--accent); }
+.pred-row.frozen.top .pred-fill { box-shadow: 0 0 12px var(--glow2); }
+
+/* ── NUTRITION CARD ──────────────────────────────────── */
+.nut-card { opacity:0; transform:translateY(8px); transition:opacity .4s, transform .4s; }
+.nut-card.visible { opacity:1; transform:none; }
+
+.nut-header { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+.nut-emoji-wrap {
+  width: 64px; height: 64px; border-radius: 16px; flex-shrink: 0;
+  background: var(--surface); border: 1px solid var(--border2);
+  display: grid; place-items: center; font-size: 36px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4);
+}
+.nut-card.visible .nut-emoji-wrap {
+  animation: emojiPop .4s cubic-bezier(.34,1.56,.64,1) both;
+}
+@keyframes emojiPop {
+  from { transform: scale(0.5) rotate(-15deg); opacity: 0; }
+  to   { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+.nut-name { font-family:var(--ff-d); font-size:26px; font-weight:800; color:var(--text); line-height:1.05; }
+.nut-conf { font-size:11px; color:var(--muted); margin-top:4px; }
+
+/* Confidence ring */
+.conf-ring { position: relative; width: 52px; height: 52px; flex-shrink: 0; margin-left: auto; }
+.conf-ring svg { transform: rotate(-90deg); }
+.conf-ring-bg  { fill:none; stroke:var(--border2); stroke-width:4; }
+.conf-ring-val { fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; transition:stroke-dashoffset .6s ease; }
+.conf-ring-text {
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; line-height:1;
+}
+.conf-ring-text .pct  { font-family:var(--ff-d); font-size:13px; font-weight:800; color:var(--accent); }
+.conf-ring-text .lbl  { font-size:8px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-top:1px; }
+
+.nut-badge { display:inline-block; font-size:10px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; padding:3px 10px; border-radius:20px; margin-bottom:12px; }
+.b-low  { background:#112510; color:#68d95a; border:1px solid #1e3c18; }
+.b-mid  { background:#28230d; color:#e8b84b; border:1px solid #3e3614; }
+.b-high { background:#270d0d; color:#ec5555; border:1px solid #3e1818; }
+
+.cal-block { display:flex; align-items:baseline; gap:5px; margin-bottom:4px; }
+.cal-num {
+  font-family:var(--ff-d); font-size:54px; font-weight:800; line-height:1;
+  background:linear-gradient(95deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+.cal-unit { font-size:14px; color:var(--muted); }
+.nut-desc { font-size:12px; color:var(--muted); line-height:1.62; margin-bottom:14px; }
+
+.macros { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+.macro {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--r); padding:11px 6px; text-align:center;
+  transition: border-color .3s, transform .3s;
+}
+.macro:hover { border-color: var(--border2); transform: translateY(-2px); }
+.macro-v { font-family:var(--ff-d); font-size:17px; font-weight:800; color:var(--text); }
+.macro-l { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-top:2px; }
+
+@keyframes shimmerIn {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.macro.shimmering {
+  background-image: linear-gradient(90deg, var(--surface) 25%, #1e3319 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: shimmerIn .8s ease;
+}
+
+/* Health bar */
+.health-row { margin-top:14px; }
+.health-label { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-bottom:5px; }
+.health-track { height:6px; border-radius:3px; background:var(--surface); overflow:hidden; }
+.health-fill  { height:100%; border-radius:3px; transition:width .6s ease; }
+
+/* ── DIVIDER ─────────────────────────────────────────── */
+.nut-divider { height: 1px; background: var(--border); margin: 16px 0; }
+
+/* ── BEST TIME TO EAT ────────────────────────────────── */
+.section-label {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--ff-d); font-size: 10px; font-weight: 700;
+  letter-spacing: .09em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 10px;
+}
+.section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.time-pills { display: flex; flex-direction: column; gap: 7px; }
+.time-pill {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); padding: 9px 13px;
+  transition: all .2s; cursor: default;
+  position: relative; overflow: hidden;
+}
+.time-pill::before {
+  content: '';
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+  transform: scaleY(0); transition: transform .25s; transform-origin: top;
+}
+.time-pill:hover::before { transform: scaleY(1); }
+.time-pill:hover { border-color: var(--border2); transform: translateX(4px); box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.time-pill-icon { font-size: 20px; flex-shrink: 0; width: 28px; text-align: center; }
+.time-pill-label { font-family: var(--ff-d); font-size: 12px; font-weight: 700; color: var(--text2); display: block; }
+.time-pill-desc { font-size: 11px; color: var(--muted); display: block; margin-top: 1px; line-height: 1.4; }
+
+/* ── FOOD PAIRINGS ───────────────────────────────────── */
+.pairs-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.pair-chip {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--card2); border: 1px solid var(--border);
+  border-radius: 20px; padding: 5px 11px;
+  font-size: 11px; font-weight: 600; color: var(--text2);
+  transition: all .2s; cursor: default;
+}
+.pair-chip:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 10px var(--glow); }
+.pair-chip .chip-emoji { font-size: 13px; }
+
+.avoid-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: #1a0e0e; border: 1px solid #3e1818;
+  border-radius: var(--r); padding: 10px 12px;
+  font-size: 11px; color: #c47070; line-height: 1.5;
+}
+.avoid-row-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+
+.nut-empty { color:var(--muted); font-size:13px; text-align:center; line-height:1.7; padding:18px 0; }
+
+/* ── HOW IT WORKS ────────────────────────────────────── */
+.how { padding:0 0 72px; }
+.sec-title {
+  display:flex; align-items:center; gap:10px;
+  font-family:var(--ff-d); font-size:11px; font-weight:700;
+  letter-spacing:.08em; text-transform:uppercase;
+  color:var(--muted); margin-bottom:22px;
+}
+.sec-title::after { content:''; flex:1; height:1px; background:var(--border); }
+
+.steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+.step {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:var(--r-lg); padding:22px 18px;
+  position:relative; overflow:hidden;
+  transition: transform .2s, border-color .2s, box-shadow .2s;
+}
+.step::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,var(--accent),var(--accent2));
+  opacity:0; transition:opacity .3s;
+}
+.step:hover { transform: translateY(-4px); box-shadow: 0 12px 32px rgba(0,0,0,.4); border-color: var(--border2); }
+.step:hover::before { opacity:1; }
+.step-n { font-family:var(--ff-d); font-size:30px; font-weight:800; color:var(--border2); line-height:1; margin-bottom:12px; }
+.step h3 { font-family:var(--ff-d); font-size:14px; font-weight:700; color:var(--text); margin-bottom:6px; }
+.step p  { font-size:12px; color:var(--muted); line-height:1.6; }
+
+footer { border-top:1px solid var(--border); padding:24px 0; text-align:center; font-size:12px; color:var(--muted); position:relative; }
+footer::before { content:''; position:absolute; top:-1px; left:50%; transform:translateX(-50%); width:120px; height:1px; background:linear-gradient(90deg,transparent,var(--accent),transparent); }
+footer strong { color:var(--text); }
+
+#errBanner {
+  display:none; background:#1c0808; border:1px solid #4a1a1a;
+  border-radius:var(--r); padding:14px 18px;
+  font-size:13px; color:#f09090; line-height:1.6; margin-bottom:16px;
+}
+#errBanner.show { display:block; }
+
+/* Nutrition stagger animations */
+.nut-card.visible .time-pill { animation: fadeSlideUp .3s ease both; }
+.nut-card.visible .pair-chip { animation: fadeSlideUp .3s ease both; }
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.nut-card.visible .time-pill:nth-child(1) { animation-delay: .05s; }
+.nut-card.visible .time-pill:nth-child(2) { animation-delay: .1s; }
+.nut-card.visible .pair-chip:nth-child(1) { animation-delay: .08s; }
+.nut-card.visible .pair-chip:nth-child(2) { animation-delay: .12s; }
+.nut-card.visible .pair-chip:nth-child(3) { animation-delay: .16s; }
+.nut-card.visible .pair-chip:nth-child(4) { animation-delay: .20s; }
+.nut-card.visible .pair-chip:nth-child(5) { animation-delay: .24s; }
+
+@media (max-width: 600px) {
+  .macros { grid-template-columns: repeat(2,1fr); }
+  .btn { padding: 10px 15px; font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<div class="bg-blobs"></div>
+<div class="bg-blob-extra bbe1"></div>
+<div class="bg-blob-extra bbe2"></div>
+<div class="grain"></div>
+<div class="particle-field" id="particleField"></div>
+
+<div class="page">
+
+  <!-- ── HEADER ── -->
+  <div class="wrap">
+    <header class="header">
+      <a class="logo" href="#"><div class="logo-mark">🥗</div>Nutri<em>Lens</em></a>
+      <div class="header-right">
+        <div class="hpill"><div class="hpill-dot"></div>AI Active</div>
+        <div class="hpill-classes">7 Food Classes</div>
+      </div>
+    </header>
+  </div>
+
+  <!-- ── HERO ── -->
+  <div class="wrap">
+    <section class="hero">
+      <div class="hero-eyebrow"><span></span>AI Visual Diet Assistant<span></span></div>
+      <h1>Scan Your Food,<br><span class="grad">Unlock Every Nutrient</span></h1>
+      <p class="hero-sub">
+        Point your camera at any of the <strong>7 foods</strong> below. Hit <strong>📸 Capture</strong>
+        to freeze the frame — food is detected only when confidence is <strong>above 60%</strong>
+        to ensure accurate results.
+      </p>
+      <div class="hero-chips">
+        <div class="hero-chip">🍎 Apple</div>
+        <div class="hero-chip">🍌 Banana</div>
+        <div class="hero-chip">🍊 Orange</div>
+        <div class="hero-chip">🥭 Mango</div>
+        <div class="hero-chip">🍉 Watermelon</div>
+        <div class="hero-chip">🍇 Grapes</div>
+        <div class="hero-chip">🍍 Pineapple</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ── MAIN ── -->
+  <div class="wrap">
+    <div id="errBanner"></div>
+
+    <div class="grid">
+
+      <!-- LEFT COL -->
+      <div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="dot"></span>Live Camera</div>
+          </div>
+
+          <!-- Camera viewport -->
+          <div class="cam-outer">
+            <div class="cam-wrap" id="camWrap">
+              <div class="scan-grid"></div>
+              <div class="cam-crosshair"></div>
+              <div class="cam-corner cc-tl"></div>
+              <div class="cam-corner cc-tr"></div>
+              <div class="cam-corner cc-bl"></div>
+              <div class="cam-corner cc-br"></div>
+              <div class="scanline"></div>
+              <div class="capture-flash" id="captureFlash"></div>
+              <div class="fbadge" id="fbadge"><span class="fd-dot"></span>FRAME LOCKED</div>
+              <div class="lbadge on" id="lbadge" style="opacity:0"><span class="ld-dot"></span>Live</div>
+              <div id="webcam-container"></div>
+              <div class="cam-ph" id="camPH">
+                <div class="ph-ring">📷</div>
+                <p>Select a camera mode below<br>and click <strong>Start Camera</strong></p>
+              </div>
+            </div>
+            <!-- Flip button -->
+            <button class="cam-flip-btn" id="flipBtn" onclick="flipCamera()" title="Switch camera">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 4v6h6"/><path d="M23 20v-6h-6"/>
+                <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Camera mode selector -->
+          <div class="cam-tabs">
+            <button class="cam-tab active" id="tabFront" onclick="selectMode('front')">🤳 Front Camera</button>
+            <button class="cam-tab" id="tabRear" onclick="selectMode('rear')">📷 Rear Camera</button>
+          </div>
+
+          <div class="status">
+            <div class="led" id="led"></div>
+            <span id="statusTxt">Select camera mode and click Start Camera</span>
+          </div>
+
+          <!-- Buttons -->
+          <div class="btn-row">
+            <button class="btn btn-go" id="btnStart" onclick="startApp()">
+              <span class="spin" id="btnSpin"></span>
+              <span id="btnLbl">▶&nbsp;Start Camera</span>
+            </button>
+            <button class="btn btn-capture" id="btnCapture" onclick="captureFrame()" disabled>
+              <span>📸</span><span id="capLbl">Capture</span>
+            </button>
+            <button class="btn btn-stop" id="btnStop" onclick="stopApp()" disabled>■&nbsp;Stop</button>
+          </div>
+
+          <div class="tip">
+            <span style="flex-shrink:0;font-size:15px">💡</span>
+            <span>Use <strong>Rear camera</strong> on mobile for best accuracy. Hold food 20–30 cm away in good light. Food is detected <strong>only above 60% confidence</strong> — if confidence is too low, a "No food detected" message will appear.</span>
+          </div>
+        </div>
+
+        <!-- Stats card -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="dot"></span>Model Stats</div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-box"><div class="stat-val">7</div><div class="stat-label">Food Classes</div></div>
+            <div class="stat-box"><div class="stat-val">224px</div><div class="stat-label">Input Size</div></div>
+            <div class="stat-box"><div class="stat-val">60%</div><div class="stat-label">Min Confidence</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COL -->
+      <div style="display:flex;flex-direction:column;gap:16px">
+
+        <!-- Predictions -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="dot"></span>AI Predictions</div>
+            <span id="topLabel" style="font-size:11px;color:var(--muted)">—</span>
+          </div>
+          <!-- Lock banner -->
+          <div class="lbanner" id="lbanner">
+            <span class="lb-dot"></span>
+            <span>Results locked to captured frame. Press <strong>📸 Capture</strong> again to refresh.</span>
+          </div>
+          <!-- No food detected banner -->
+          <div class="no-food-banner" id="noFoodBanner">
+            <span class="nfb-icon">🔍</span>
+            <span class="nfb-text">
+              <strong>No Food Detected</strong>
+              Confidence is below 60%. Make sure a food item is clearly visible, well-lit, and centred in frame, then try capturing again.
+            </span>
+          </div>
+          <div class="pred-list" id="predList">
+            <div class="pred-empty">Start the camera to see live predictions</div>
+          </div>
+        </div>
+
+        <!-- Nutrition -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="dot"></span>Nutrition Info</div>
+          </div>
+
+          <div class="nut-card" id="nutCard">
+            <div class="nut-header">
+              <div class="nut-emoji-wrap" id="nutEmoji">🍽️</div>
+              <div style="flex:1;min-width:0">
+                <div class="nut-name" id="nutName">—</div>
+                <div class="nut-conf" id="nutConf">per 100g serving</div>
+              </div>
+              <div class="conf-ring">
+                <svg width="52" height="52" viewBox="0 0 52 52">
+                  <circle class="conf-ring-bg"  cx="26" cy="26" r="22"/>
+                  <circle class="conf-ring-val" id="confCircle" cx="26" cy="26" r="22"
+                    stroke-dasharray="138.2" stroke-dashoffset="138.2"/>
+                </svg>
+                <div class="conf-ring-text">
+                  <span class="pct" id="confPct">0%</span>
+                  <span class="lbl">conf</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="nut-badge" id="nutBadge"></div>
+
+            <div class="cal-block">
+              <div class="cal-num" id="calNum">0</div>
+              <div class="cal-unit">kcal / 100g</div>
+            </div>
+            <div class="nut-desc" id="nutDesc"></div>
+            <div class="macros" id="macros"></div>
+
+            <div class="health-row">
+              <div class="health-label">
+                <span>Health Score</span>
+                <span id="healthScore">—</span>
+              </div>
+              <div class="health-track">
+                <div class="health-fill" id="healthFill" style="width:0%"></div>
+              </div>
+            </div>
+
+            <div class="nut-divider"></div>
+            <div class="section-label">⏰&nbsp;Best Time to Eat</div>
+            <div class="time-pills" id="timePills"></div>
+
+            <div class="nut-divider"></div>
+            <div class="section-label">🤝&nbsp;Pairs Well With</div>
+            <div class="pairs-grid" id="pairsGrid"></div>
+
+            <div id="avoidRow" class="avoid-row" style="margin-top:10px;display:none">
+              <span class="avoid-row-icon">⚠️</span>
+              <span id="avoidText"></span>
+            </div>
+          </div>
+
+          <div class="nut-empty" id="nutEmpty">
+            Point camera at a food item and press <strong>📸 Capture</strong>.<br>
+            Food is detected only when confidence is above 60%.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HOW IT WORKS -->
+    <div class="how">
+      <div class="sec-title">How It Works</div>
+      <div class="steps">
+        <div class="step">
+          <div class="step-n">01</div>
+          <h3>Choose Camera</h3>
+          <p>Pick Front or Rear. Rear camera gives sharper food detection on mobile.</p>
+        </div>
+        <div class="step">
+          <div class="step-n">02</div>
+          <h3>Start &amp; Allow</h3>
+          <p>Press Start Camera and grant browser permission. The AI model loads in seconds.</p>
+        </div>
+        <div class="step">
+          <div class="step-n">03</div>
+          <h3>Frame the Food</h3>
+          <p>Hold any of the 7 foods centred in frame with good light, 20–30 cm away.</p>
+        </div>
+        <div class="step">
+          <div class="step-n">04</div>
+          <h3>📸 Capture</h3>
+          <p>Press Capture — the camera freezes and AI analyses that exact frame.</p>
+        </div>
+        <div class="step">
+          <div class="step-n">05</div>
+          <h3>60% Threshold</h3>
+          <p>Results appear only when confidence exceeds 60%. Below that, a "No food detected" message keeps results reliable.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <footer>
+      Made with ❤️ by <strong>BTech CSE Sem 2 · UIT Karnavati University</strong><br>
+      <span style="opacity:.35;margin-top:5px;display:block">
+        Google Teachable Machine · TensorFlow.js · Runs 100% in-browser · No server needed
+      </span>
+    </footer>
+  </div>
+
+</div><!-- /page -->
+
+<script>
+/* ══════════════════════════════════════════════════════════
+   MODEL — all 4 files MUST sit in the same folder:
+   index.html · model.json · metadata.json · weights.bin
+   ══════════════════════════════════════════════════════════ */
+const MODEL_URL    = './model.json';
+const METADATA_URL = './metadata.json';
+
+/* ══════════════════════════════════════════════════════════
+   CONFIDENCE THRESHOLD — only show food if above this value
+   ══════════════════════════════════════════════════════════ */
+const CONFIDENCE_THRESHOLD = 0.60; // 60%
+
+/* ══════════════════════════════════════════════════════════
+   NUTRITION DATABASE
+   ══════════════════════════════════════════════════════════ */
+const DB = {
+  apple:{
+    emoji:'🍎', calories:52, carbs:13.8, protein:0.3, fat:0.2, fiber:2.4,
+    badge:'b-low', badgeLabel:'Low Calorie', healthScore:90, healthColor:'#68d95a',
+    desc:'Rich in dietary fibre, vitamin C and polyphenol antioxidants. Keeps you full and supports gut health. One medium apple ≈ 95 kcal.',
+    bestTime:[
+      {icon:'🌅', label:'Morning (empty stomach)', desc:'Maximises fibre & vitamin C absorption to kick-start digestion'},
+      {icon:'🏃', label:'Pre-Workout', desc:'Natural carbs give sustained energy during exercise'}
+    ],
+    pairsWith:[
+      {emoji:'🥜',name:'Peanut Butter'},{emoji:'🧀',name:'Cheese'},
+      {emoji:'🌰',name:'Walnuts'},{emoji:'🍯',name:'Honey'},{emoji:'🥗',name:'Green Salad'}
+    ],
+    avoid:'Avoid eating with milk or heavy dairy — slows digestion and can cause bloating.'
+  },
+  banana:{
+    emoji:'🍌', calories:89, carbs:22.8, protein:1.1, fat:0.3, fiber:2.6,
+    badge:'b-mid', badgeLabel:'Moderate Calorie', healthScore:78, healthColor:'#e8b84b',
+    desc:'Packed with potassium, vitamin B6 and natural sugars for sustained energy. Ideal pre-workout fuel and great for muscle recovery.',
+    bestTime:[
+      {icon:'🏋️', label:'Pre-Workout (30 min before)', desc:'Natural carbs and potassium fuel intense training sessions'},
+      {icon:'🌇', label:'Afternoon Snack', desc:'Beats the slump with clean energy — no sugar crash'}
+    ],
+    pairsWith:[
+      {emoji:'🥛',name:'Milk'},{emoji:'🌾',name:'Oats'},
+      {emoji:'🍫',name:'Dark Chocolate'},{emoji:'🥜',name:'Almond Butter'},{emoji:'🫐',name:'Berries'}
+    ],
+    avoid:'Avoid combining with acidic fruits (orange, kiwi) — disrupts digestion and reduces nutrient absorption.'
+  },
+  orange:{
+    emoji:'🍊', calories:47, carbs:11.8, protein:0.9, fat:0.1, fiber:2.4,
+    badge:'b-low', badgeLabel:'Low Calorie', healthScore:92, healthColor:'#68d95a',
+    desc:'One orange covers your entire daily vitamin C requirement. Also rich in folate and flavonoids that boost immunity.',
+    bestTime:[
+      {icon:'🌅', label:'Morning', desc:'Vitamin C absorbs best on a lightly-filled stomach'},
+      {icon:'🌿', label:'With Iron-Rich Meals', desc:'Vitamin C dramatically boosts absorption of plant-based iron'}
+    ],
+    pairsWith:[
+      {emoji:'🥬',name:'Spinach'},{emoji:'🫚',name:'Olive Oil'},
+      {emoji:'🌿',name:'Fresh Mint'},{emoji:'🥗',name:'Salads'},{emoji:'🍓',name:'Strawberries'}
+    ],
+    avoid:'Avoid with milk or yogurt — citric acid curdles dairy and causes stomach discomfort.'
+  },
+  mango:{
+    emoji:'🥭', calories:60, carbs:15.0, protein:0.8, fat:0.4, fiber:1.6,
+    badge:'b-low', badgeLabel:'Low Calorie', healthScore:82, healthColor:'#68d95a',
+    desc:'The "king of fruits" — loaded with vitamins A & C and natural digestive enzymes. Satisfying and nutritious.',
+    bestTime:[
+      {icon:'☀️', label:'Mid-Morning', desc:'Digestive enzymes work best a couple of hours after breakfast'},
+      {icon:'🍽️', label:'After Lunch', desc:'Natural digestive aid — enzymes help break down the meal'}
+    ],
+    pairsWith:[
+      {emoji:'🥥',name:'Coconut'},{emoji:'🍚',name:'Sticky Rice'},
+      {emoji:'🧀',name:'Cottage Cheese'},{emoji:'🌶️',name:'Chili & Lime'},{emoji:'🥛',name:'Yogurt'}
+    ],
+    avoid:'Avoid cold water immediately after — can hinder digestion and cause cramping.'
+  },
+  watermelon:{
+    emoji:'🍉', calories:30, carbs:7.6, protein:0.6, fat:0.2, fiber:0.4,
+    badge:'b-low', badgeLabel:'Very Low Calorie', healthScore:88, healthColor:'#68d95a',
+    desc:'92% water makes it ultra-hydrating. Rich in lycopene — a powerful antioxidant for heart health. Extremely low in calories.',
+    bestTime:[
+      {icon:'🌞', label:'Noon / Midday', desc:'Hydrates and cools the body during peak daytime heat'},
+      {icon:'🏃', label:'Post-Workout', desc:'Rapidly replenishes electrolytes and rehydrates after exercise'}
+    ],
+    pairsWith:[
+      {emoji:'🫐',name:'Feta Cheese'},{emoji:'🌿',name:'Fresh Mint'},
+      {emoji:'🍋',name:'Lime Juice'},{emoji:'🥒',name:'Cucumber'},{emoji:'🌶️',name:'Tajín Spice'}
+    ],
+    avoid:'Eat watermelon alone — its high water content dilutes digestive enzymes when mixed with other foods.'
+  },
+  grapes:{
+    emoji:'🍇', calories:69, carbs:18.1, protein:0.72, fat:0.16, fiber:0.9,
+    badge:'b-low', badgeLabel:'Low Calorie', healthScore:87, healthColor:'#68d95a',
+    desc:'Packed with resveratrol, flavonoids and vitamin C. A powerful anti-inflammatory fruit that supports heart health and brain function. Red grapes offer the highest antioxidant content.',
+    bestTime:[
+      {icon:'🌅', label:'Morning or Mid-Morning', desc:'Antioxidants absorb well on a light stomach to kick-start the day'},
+      {icon:'🍽️', label:'After Meals', desc:'Natural enzymes aid digestion and satisfy sweet cravings healthily'}
+    ],
+    pairsWith:[
+      {emoji:'🧀',name:'Cheese'},{emoji:'🌰',name:'Walnuts'},
+      {emoji:'🍫',name:'Dark Chocolate'},{emoji:'🥜',name:'Almonds'},{emoji:'🍯',name:'Honey'}
+    ],
+    avoid:'Avoid combining with milk — the acidity of grapes can curdle milk and cause digestive discomfort.'
+  },
+  pineapple:{
+    emoji:'🍍', calories:50, carbs:13.1, protein:0.54, fat:0.12, fiber:1.4,
+    badge:'b-low', badgeLabel:'Low Calorie', healthScore:89, healthColor:'#68d95a',
+    desc:'Rich in bromelain — a unique enzyme that actively aids protein digestion and reduces inflammation. Excellent source of vitamin C, manganese and immune-boosting antioxidants.',
+    bestTime:[
+      {icon:'🍽️', label:'After Protein Meals', desc:'Bromelain enzyme breaks down proteins efficiently after a meal'},
+      {icon:'🌞', label:'Midday Snack', desc:'Natural sugars and vitamin C give a clean, sustained energy boost'}
+    ],
+    pairsWith:[
+      {emoji:'🥥',name:'Coconut'},{emoji:'🌶️',name:'Chili & Lime'},
+      {emoji:'🍚',name:'Rice Dishes'},{emoji:'🫚',name:'Olive Oil'},{emoji:'🌿',name:'Fresh Mint'}
+    ],
+    avoid:'Avoid eating unripe pineapple — bromelain concentration is very high and can irritate the mouth and stomach.'
+  }
+};
+
+const EMOJI = {apple:'🍎',banana:'🍌',orange:'🍊',mango:'🥭',watermelon:'🍉',grapes:'🍇',pineapple:'🍍'};
+
+/* ══════════════════════════════════════════════════════════
+   STATE
+   isFrozen = true  → camera shows still image, live loop bails
+   isFrozen = false → camera streams live, loop runs freely
+   ══════════════════════════════════════════════════════════ */
+let model, maxPredictions;
+let running  = false;
+let isFrozen = false;
+let cameraMode = 'front';
+let liveTop    = null;
+
+/* ── FLOATING PARTICLES ── */
+(function initParticles() {
+  const field  = document.getElementById('particleField');
+  const emojis = ['🍎','🍌','🍊','🥭','🍉','🍅','🥔','🌿','✨','⭐','💫','🫧'];
+  for (let i = 0; i < 20; i++) {
+    const p = document.createElement('div');
+    p.className = 'fp';
+    p.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+    p.style.left     = Math.random() * 100 + 'vw';
+    p.style.bottom   = (Math.random() * -20) + 'vh';
+    p.style.fontSize = (12 + Math.random() * 14) + 'px';
+    p.style.animationDuration = (16 + Math.random() * 24) + 's';
+    p.style.animationDelay   = (Math.random() * 22) + 's';
+    field.appendChild(p);
+  }
+})();
+
+/* ── CAMERA MODE SELECTOR ── */
+function selectMode(mode) {
+  if (running) return;
+  cameraMode = mode;
+  document.getElementById('tabFront').classList.toggle('active', mode === 'front');
+  document.getElementById('tabRear').classList.toggle('active',  mode === 'rear');
+}
+
+/* ══════════════════════════════════════════════════════════
+   START APP
+   ══════════════════════════════════════════════════════════ */
+async function startApp() {
+  if (typeof tmImage === 'undefined') {
+    showErr('⚠️ TensorFlow library still loading — wait a few seconds and try again.'); return;
+  }
+  setBusy(true, 'Loading AI model…');
+  try {
+    model = await tmImage.load(MODEL_URL, METADATA_URL);
+    maxPredictions = model.getTotalClasses();
+  } catch(e) {
+    console.error(e);
+    showErr('❌ Cannot load model files. Make sure model.json, metadata.json and weights.bin are in the same folder as index.html.');
+    setBusy(false); return;
+  }
+  setStatus('loading', 'Starting camera…');
+  const fm = cameraMode === 'rear' ? {exact:'environment'} : {exact:'user'};
+  try { await launchCamera(fm); }
+  catch(e) {
+    console.warn('Exact facingMode failed, retrying:', e);
+    try { await launchCamera(cameraMode === 'rear' ? 'environment' : 'user'); }
+    catch(e2) {
+      console.error(e2);
+      showErr('❌ Camera access denied or unavailable. Tap the camera icon in your browser address bar → Allow, then try again.');
+      setBusy(false);
+    }
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   LAUNCH CAMERA
+   ══════════════════════════════════════════════════════════ */
+async function launchCamera(fm) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video:{ facingMode:fm, width:{ideal:420}, height:{ideal:420} }, audio:false
+  });
+  const video = document.createElement('video');
+  video.srcObject = stream;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('autoplay', '');
+  video.muted = true;
+  await video.play();
+
+  window._stream = stream;
+  window._video  = video;
+
+  isFrozen = false;
+  liveTop  = null;
+
+  const container = document.getElementById('webcam-container');
+  container.innerHTML = '';
+  container.appendChild(video);
+
+  const wrap = document.getElementById('camWrap');
+  wrap.classList.add('live');
+  wrap.classList.remove('frozen');
+  document.getElementById('camPH').style.display = 'none';
+  document.getElementById('flipBtn').classList.add('visible');
+  document.getElementById('lbadge').classList.add('on');
+  document.getElementById('fbadge').classList.remove('on');
+  document.getElementById('lbanner').classList.remove('on');
+  document.getElementById('noFoodBanner').classList.remove('on');
+  document.getElementById('capLbl').textContent = 'Capture';
+
+  buildPredRows(false);
+
+  running = true;
+  setBusy(false);
+  document.getElementById('btnStart').disabled   = true;
+  document.getElementById('btnStop').disabled    = false;
+  document.getElementById('btnCapture').disabled = false;
+  document.getElementById('tabFront').disabled   = true;
+  document.getElementById('tabRear').disabled    = true;
+  setStatus('live', cameraMode === 'rear'
+    ? '📷 Rear camera live — point at food & capture'
+    : '🤳 Front camera live — point at food & capture');
+
+  runLoop(video);
+}
+
+/* ══════════════════════════════════════════════════════════
+   LIVE PREDICTION LOOP
+   Checks isFrozen at start of every frame.
+   If frozen → do nothing (bars & nutrition stay locked).
+   If live   → predict and update bars.
+   ══════════════════════════════════════════════════════════ */
+function runLoop(video) {
+  if (!running) return;
+  requestAnimationFrame(async () => {
+    if (running && !isFrozen) await livePredict(video);
+    runLoop(video);
+  });
+}
+
+async function livePredict(video) {
+  if (!model || video.readyState < 2) return;
+  let preds;
+  try { preds = await model.predict(video); }
+  catch(e) { return; }
+
+  let topCls = null, topProb = 0;
+  preds.forEach(p => { if (p.probability > topProb) { topProb = p.probability; topCls = p.className; } });
+
+  preds.forEach((p, i) => {
+    const f = document.getElementById('fill-' + i);
+    const t = document.getElementById('pct-'  + i);
+    const r = document.getElementById('prow-' + i);
+    if (f) f.style.width = (p.probability * 100).toFixed(1) + '%';
+    if (t) t.textContent = (p.probability * 100).toFixed(0) + '%';
+    if (r) r.classList.remove('top');
+  });
+  preds.forEach((p, i) => {
+    if (p.className === topCls) {
+      const r = document.getElementById('prow-' + i);
+      if (r) r.classList.add('top');
+    }
+  });
+  document.getElementById('topLabel').textContent = topCls
+    ? `${cap(topCls)} ${(topProb * 100).toFixed(0)}%` : '—';
+
+  /* Auto-show nutrition when very confident (live, not locked) */
+  if (topProb > 0.72 && topCls !== liveTop) {
+    liveTop = topCls;
+    renderNutrition(topCls, topProb, false);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   📸  CAPTURE — main feature with 60% confidence threshold
+   1. Draw current video frame to a <canvas>
+   2. Replace live <video> with the frozen <canvas>
+   3. Set isFrozen = true → live loop does nothing
+   4. Run model.predict() on the frozen canvas
+   5. CHECK CONFIDENCE:
+      - If topProb >= 60% → show nutrition locked to frame
+      - If topProb <  60% → show "No food detected" message
+   6. Update bars with locked style
+   ══════════════════════════════════════════════════════════ */
+async function captureFrame() {
+  const video = window._video;
+  if (!running || !video || !model) return;
+
+  const btn = document.getElementById('btnCapture');
+
+  /* Button ripple */
+  btn.classList.add('rippling');
+  setTimeout(() => btn.classList.remove('rippling'), 600);
+
+  /* Shutter flash */
+  const flashEl = document.getElementById('captureFlash');
+  flashEl.style.transition = 'none';
+  flashEl.style.opacity    = '1';
+  requestAnimationFrame(() => {
+    flashEl.style.transition = 'opacity 0.55s ease';
+    flashEl.style.opacity    = '0';
+  });
+
+  /* ── STEP 1: draw current video frame to canvas ── */
+  const W = video.videoWidth  || 420;
+  const H = video.videoHeight || 420;
+  const canvas = document.createElement('canvas');
+  canvas.width  = W;
+  canvas.height = H;
+  canvas.getContext('2d').drawImage(video, 0, 0, W, H);
+  canvas.style.cssText = 'width:100%!important;height:100%!important;object-fit:cover;display:block;';
+
+  /* ── STEP 2: swap live video → frozen canvas ── */
+  const container = document.getElementById('webcam-container');
+  container.innerHTML = '';
+  container.appendChild(canvas);
+
+  /* ── STEP 3: engage freeze lock ── */
+  isFrozen = true;
+
+  const wrap = document.getElementById('camWrap');
+  wrap.classList.remove('live');
+  wrap.classList.add('frozen');
+  document.getElementById('lbadge').classList.remove('on');
+  document.getElementById('fbadge').classList.add('on');
+  document.getElementById('lbanner').classList.add('on');
+  document.getElementById('noFoodBanner').classList.remove('on');
+  document.getElementById('capLbl').textContent = 'New Capture';
+  setStatus('frozen', '📸 Frame frozen — analysing…');
+
+  /* ── STEP 4: run AI on the FROZEN canvas ── */
+  let preds;
+  try { preds = await model.predict(canvas); }
+  catch(e) {
+    console.error(e);
+    showErr('❌ Prediction on captured frame failed. Try again.');
+    _unfreezeAndRestoreLive(); return;
+  }
+
+  let topCls = null, topProb = 0;
+  preds.forEach(p => { if (p.probability > topProb) { topProb = p.probability; topCls = p.className; } });
+
+  /* ── STEP 5: rebuild bars with frozen style ── */
+  buildPredRows(true);
+  preds.forEach((p, i) => {
+    const f = document.getElementById('fill-' + i);
+    const t = document.getElementById('pct-'  + i);
+    const r = document.getElementById('prow-' + i);
+    if (f) f.style.width = (p.probability * 100).toFixed(1) + '%';
+    if (t) t.textContent = (p.probability * 100).toFixed(0) + '%';
+    if (r) r.classList.remove('top');
+  });
+  preds.forEach((p, i) => {
+    if (p.className === topCls) {
+      const r = document.getElementById('prow-' + i);
+      if (r) r.classList.add('top');
+    }
+  });
+  document.getElementById('topLabel').textContent = topCls
+    ? `📸 ${cap(topCls)} ${(topProb * 100).toFixed(0)}%` : '—';
+
+  /* ── STEP 6: CHECK CONFIDENCE THRESHOLD (60%) ── */
+  if (topCls && topProb >= CONFIDENCE_THRESHOLD) {
+    /* ✅ Above 60% — show nutrition results */
+    document.getElementById('noFoodBanner').classList.remove('on');
+    renderNutrition(topCls, topProb, true);
+    setStatus('frozen', `📸 ${cap(topCls)} detected — ${(topProb * 100).toFixed(0)}% confidence`);
+    setTimeout(() => {
+      document.getElementById('nutCard').scrollIntoView({behavior:'smooth', block:'nearest'});
+    }, 450);
+  } else {
+    /* ❌ Below 60% — show "No food detected" message */
+    document.getElementById('noFoodBanner').classList.add('on');
+    document.getElementById('nutCard').classList.remove('visible');
+    document.getElementById('nutEmpty').style.display = 'block';
+    setStatus('frozen', '📸 Frame captured — confidence too low for detection');
+  }
+}
+
+/* helper: restore live feed */
+function _unfreezeAndRestoreLive() {
+  isFrozen = false;
+  const video = window._video;
+  const container = document.getElementById('webcam-container');
+  container.innerHTML = '';
+  if (video) container.appendChild(video);
+  const wrap = document.getElementById('camWrap');
+  wrap.classList.remove('frozen');
+  wrap.classList.add('live');
+  document.getElementById('lbadge').classList.add('on');
+  document.getElementById('fbadge').classList.remove('on');
+  document.getElementById('lbanner').classList.remove('on');
+  document.getElementById('noFoodBanner').classList.remove('on');
+  buildPredRows(false);
+  setStatus('live', 'Camera live — adjust and try capturing again');
+}
+
+/* ══════════════════════════════════════════════════════════
+   FLIP CAMERA
+   ══════════════════════════════════════════════════════════ */
+async function flipCamera() {
+  if (!running) return;
+  const btn = document.getElementById('flipBtn');
+  btn.classList.add('spinning');
+  setTimeout(() => btn.classList.remove('spinning'), 400);
+
+  if (window._stream) window._stream.getTracks().forEach(t => t.stop());
+  running = false;
+
+  cameraMode = cameraMode === 'rear' ? 'front' : 'rear';
+  document.getElementById('tabFront').classList.toggle('active', cameraMode === 'front');
+  document.getElementById('tabRear').classList.toggle('active',  cameraMode === 'rear');
+
+  const fm = cameraMode === 'rear' ? {exact:'environment'} : {exact:'user'};
+  try { await launchCamera(fm); }
+  catch(e) { await launchCamera(cameraMode === 'rear' ? 'environment' : 'user'); }
+}
+
+/* ══════════════════════════════════════════════════════════
+   STOP
+   ══════════════════════════════════════════════════════════ */
+function stopApp() {
+  running = false; isFrozen = false; liveTop = null;
+  if (window._stream) { window._stream.getTracks().forEach(t => t.stop()); window._stream = null; }
+  const wrap = document.getElementById('camWrap');
+  wrap.classList.remove('live', 'frozen');
+  document.getElementById('camPH').style.display   = 'flex';
+  document.getElementById('webcam-container').innerHTML = '';
+  document.getElementById('flipBtn').classList.remove('visible');
+  document.getElementById('lbadge').classList.remove('on');
+  document.getElementById('fbadge').classList.remove('on');
+  document.getElementById('lbanner').classList.remove('on');
+  document.getElementById('noFoodBanner').classList.remove('on');
+  document.getElementById('btnStart').disabled   = false;
+  document.getElementById('btnStop').disabled    = true;
+  document.getElementById('btnCapture').disabled = true;
+  document.getElementById('tabFront').disabled   = false;
+  document.getElementById('tabRear').disabled    = false;
+  document.getElementById('capLbl').textContent  = 'Capture';
+  setStatus('idle', 'Camera stopped — press Start Camera to scan again');
+}
+
+/* ══════════════════════════════════════════════════════════
+   BUILD PREDICTION BARS
+   frozen=true → locked style
+   ══════════════════════════════════════════════════════════ */
+function buildPredRows(frozen) {
+  const list   = document.getElementById('predList');
+  const labels = model.getClassLabels ? model.getClassLabels() : [];
+  list.innerHTML = '';
+  for (let i = 0; i < maxPredictions; i++) {
+    const name  = labels[i] || ('Class ' + i);
+    const emoji = EMOJI[name.toLowerCase()] || '🍽️';
+    const row   = document.createElement('div');
+    row.className = 'pred-row' + (frozen ? ' frozen' : '');
+    row.id = 'prow-' + i;
+    row.innerHTML =
+      `<div class="pred-emoji">${emoji}</div>` +
+      `<div class="pred-name">${cap(name)}</div>` +
+      `<div class="pred-track"><div class="pred-fill" id="fill-${i}"></div></div>` +
+      `<div class="pred-pct"  id="pct-${i}">0%</div>`;
+    list.appendChild(row);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   RENDER NUTRITION PANEL
+   locked=true → "📸 Captured" label
+   ══════════════════════════════════════════════════════════ */
+function renderNutrition(cls, prob, locked) {
+  const key  = cls.toLowerCase();
+  const data = DB[key];
+
+  document.getElementById('nutEmoji').textContent = data ? data.emoji : '🍽️';
+  document.getElementById('nutName').textContent  = cap(cls);
+  document.getElementById('nutConf').textContent  =
+    (locked ? '📸 Captured · ' : '📡 Live · ') +
+    (prob * 100).toFixed(0) + '% confidence · per 100g';
+
+  /* Confidence ring */
+  const C = 2 * Math.PI * 22;
+  document.getElementById('confCircle').style.strokeDashoffset = (C * (1 - prob)).toFixed(2);
+  document.getElementById('confPct').textContent = (prob * 100).toFixed(0) + '%';
+
+  const badge = document.getElementById('nutBadge');
+  if (data) {
+    badge.textContent = data.badgeLabel;
+    badge.className   = 'nut-badge ' + data.badge;
+    countUp('calNum', data.calories, 650);
+    document.getElementById('nutDesc').textContent = data.desc;
+
+    /* Macros with shimmer */
+    const macroEl = document.getElementById('macros');
+    macroEl.innerHTML =
+      `<div class="macro shimmering"><div class="macro-v">${data.carbs}g</div><div class="macro-l">Carbs</div></div>` +
+      `<div class="macro shimmering"><div class="macro-v">${data.protein}g</div><div class="macro-l">Protein</div></div>` +
+      `<div class="macro shimmering"><div class="macro-v">${data.fat}g</div><div class="macro-l">Fat</div></div>` +
+      `<div class="macro shimmering"><div class="macro-v">${data.fiber}g</div><div class="macro-l">Fibre</div></div>`;
+    setTimeout(() => macroEl.querySelectorAll('.macro').forEach(m => m.classList.remove('shimmering')), 900);
+
+    /* Health bar */
+    const hf = document.getElementById('healthFill');
+    hf.style.width      = data.healthScore + '%';
+    hf.style.background = `linear-gradient(90deg, ${data.healthColor}, ${data.healthColor}aa)`;
+    document.getElementById('healthScore').textContent = data.healthScore + ' / 100';
+
+    /* Best time pills */
+    const timePills = document.getElementById('timePills');
+    timePills.innerHTML = '';
+    (data.bestTime || []).forEach(t => {
+      const pill = document.createElement('div');
+      pill.className = 'time-pill';
+      pill.innerHTML = `<span class="time-pill-icon">${t.icon}</span>
+        <span><span class="time-pill-label">${t.label}</span><span class="time-pill-desc">${t.desc}</span></span>`;
+      timePills.appendChild(pill);
+    });
+
+    /* Pairs well with */
+    const pairsGrid = document.getElementById('pairsGrid');
+    pairsGrid.innerHTML = '';
+    (data.pairsWith || []).forEach(p => {
+      const chip = document.createElement('div');
+      chip.className = 'pair-chip';
+      chip.innerHTML = `<span class="chip-emoji">${p.emoji}</span><span>${p.name}</span>`;
+      pairsGrid.appendChild(chip);
+    });
+
+    /* Avoid row */
+    const avoidRow = document.getElementById('avoidRow');
+    if (data.avoid) {
+      avoidRow.style.display = 'flex';
+      document.getElementById('avoidText').textContent = data.avoid;
+    } else {
+      avoidRow.style.display = 'none';
+    }
+  } else {
+    badge.textContent = 'Unknown'; badge.className = 'nut-badge b-mid';
+    document.getElementById('calNum').textContent = '?';
+    document.getElementById('nutDesc').textContent = 'No nutrition data for this item.';
+    document.getElementById('macros').innerHTML = '';
+    document.getElementById('timePills').innerHTML = '';
+    document.getElementById('pairsGrid').innerHTML = '';
+    document.getElementById('avoidRow').style.display = 'none';
+  }
+
+  /* Trigger appear animation */
+  const card = document.getElementById('nutCard');
+  card.classList.remove('visible');
+  void card.offsetWidth;
+  card.classList.add('visible');
+  document.getElementById('nutEmpty').style.display = 'none';
+}
+
+/* ══════════════════════════════════════════════════════════
+   HELPERS
+   ══════════════════════════════════════════════════════════ */
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+function countUp(id, target, dur) {
+  const el = document.getElementById(id);
+  const from = parseFloat(el.textContent) || 0;
+  const t0 = performance.now();
+  (function tick(now) {
+    const p = Math.min((now - t0) / dur, 1);
+    const ease = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(from + (target - from) * ease);
+    if (p < 1) requestAnimationFrame(tick);
+  })(t0);
+}
+
+function setStatus(state, text) {
+  const led = document.getElementById('led');
+  led.className = 'led' +
+    (state === 'live'   ? ' live'   :
+     state === 'frozen' ? ' frozen' :
+     state === 'error'  ? ' error'  : '');
+  document.getElementById('statusTxt').textContent = text;
+}
+
+function setBusy(busy, label = '') {
+  const btn  = document.getElementById('btnStart');
+  const spin = document.getElementById('btnSpin');
+  const lbl  = document.getElementById('btnLbl');
+  btn.disabled = busy;
+  spin.style.display = busy ? 'block' : 'none';
+  lbl.textContent = busy ? label : '▶\u00a0Start Camera';
+  if (busy) setStatus('loading', label);
+}
+
+let errTimer;
+function showErr(msg) {
+  const el = document.getElementById('errBanner');
+  el.innerHTML = msg; el.classList.add('show');
+  setStatus('error', 'Error — see message above');
+  clearTimeout(errTimer);
+  errTimer = setTimeout(() => el.classList.remove('show'), 14000);
+}
+</script>
+</body>
+</html>
